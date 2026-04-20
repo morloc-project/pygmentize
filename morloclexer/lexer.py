@@ -10,7 +10,7 @@
     :license: BSD, see LICENSE for details.
 """
 
-from pygments.lexer import RegexLexer, include, words
+from pygments.lexer import RegexLexer, bygroups, include, words
 from pygments.token import (
     Comment, Keyword, Name, Number, Operator, Punctuation,
     String, Whitespace,
@@ -25,7 +25,7 @@ class MorlocLexer(RegexLexer):
 
     Supports indentation-sensitive layout, string interpolation,
     triple-quoted multiline strings, typeclasses, do-notation,
-    guard expressions, and more.
+    guard expressions, intrinsics, docstring annotations, and more.
     """
     name = "Morloc"
     aliases = ["morloc"]
@@ -37,11 +37,11 @@ class MorlocLexer(RegexLexer):
             # Whitespace
             (r'\s+', Whitespace),
 
-            # Group annotation comments: --* ...
-            (r'--\*[^\n]*', Comment.Special),
+            # Group annotation comments: --* group: <name>
+            (r"--\*\s+", Comment.Special, 'group_annotation'),
 
-            # Docstring comments: --' ...
-            (r"--'[^\n]*", Comment.Special),
+            # Docstring comments: --' key: value
+            (r"--'\s*", Comment.Special, 'docstring'),
 
             # Line comments: -- ...
             (r'--[^\n]*', Comment.Single),
@@ -60,6 +60,10 @@ class MorlocLexer(RegexLexer):
             (r'%inline\b', Comment.Preproc),
 
             # Intrinsics: @name
+            (r'@(save|savem|savej|load|hash|version|compiled|lang'
+             r'|schema|typeof|show|read|datafile)\b', Name.Builtin),
+
+            # Fallback for unknown intrinsics
             (r"@[a-z][a-zA-Z0-9_']*", Name.Builtin),
 
             # Keywords
@@ -108,6 +112,34 @@ class MorlocLexer(RegexLexer):
             (r'\{-', Comment.Multiline, '#push'),
             (r'-\}', Comment.Multiline, '#pop'),
             (r'[{}-]', Comment.Multiline),
+        ],
+
+        # Group annotation: --* group: name  or  --* \description text
+        'group_annotation': [
+            (r'(group)(\s*:\s*)',
+             bygroups(Name.Label, Punctuation), 'group_value'),
+            (r'\\[^\n]*', Comment.Special, '#pop'),
+            (r'[^\n]*', Comment.Special, '#pop'),
+        ],
+
+        'group_value': [
+            (r'[^\n]+', Name.Label, '#pop:2'),
+        ],
+
+        # Docstring: --' key: value
+        'docstring': [
+            # Known annotation keys
+            (r'(name|literal|unroll|default|metavar|arg|true|false'
+             r'|return|epilogue|rsize)(\s*:\s*)',
+             bygroups(Name.Label, Punctuation), 'docstring_value'),
+            # Escaped prose line (starts with \)
+            (r'\\[^\n]*', Comment.Special, '#pop'),
+            # Plain docstring text
+            (r'[^\n]*', Comment.Special, '#pop'),
+        ],
+
+        'docstring_value': [
+            (r'[^\n]+', String, '#pop:2'),
         ],
 
         # Double-quoted string with interpolation
