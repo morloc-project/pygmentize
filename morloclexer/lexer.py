@@ -102,6 +102,11 @@ class MorlocLexer(RegexLexer):
             # Upper-case identifiers (types, constructors, class names)
             (r"[A-Z][a-zA-Z0-9_']*", Name.Class),
 
+            # Labels: lowercase word immediately followed by ':' and a
+            # lowercase letter (no whitespace), e.g. `log:map`. The trailing
+            # letter is a lookahead so only `log:` is tokenized.
+            (r"[a-z]+:(?=[a-z])", Name.Attribute),
+
             # Lower-case identifiers (variables, functions)
             (r"[a-z_][a-zA-Z0-9_']*", Name),
         ],
@@ -129,7 +134,7 @@ class MorlocLexer(RegexLexer):
         # Docstring: --' key: value
         'docstring': [
             # Known annotation keys
-            (r'(name|literal|unroll|default|metavar|arg|true|false'
+            (r'(name|literal|unroll|default|metavar|arg|form|true|false'
              r'|return|epilogue|rsize)(\s*:\s*)',
              bygroups(Name.Label, Punctuation), 'docstring_value'),
             # Escaped prose line (starts with \)
