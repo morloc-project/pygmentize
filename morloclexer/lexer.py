@@ -4,28 +4,35 @@
 
     Lexer for the Morloc language.
 
-    Based on the morloc compiler grammar (Parser.y and Lexer.hs).
+    Based on the morloc compiler grammar (Lexer.hs and Parser.y).
 
     :copyright: Copyright 2016-2026 by Zebulun Arendsee, see AUTHORS.
     :license: BSD, see LICENSE for details.
 """
 
-from pygments.lexer import RegexLexer, bygroups, include, words
+from pygments import unistring as uni
+from pygments.lexer import RegexLexer, bygroups, default, include, words
 from pygments.token import (
-    Comment, Keyword, Name, Number, Operator, Punctuation,
+    Comment, Error, Keyword, Name, Number, Operator, Punctuation,
     String, Whitespace,
 )
 
 __all__ = ['MorlocLexer']
 
+# Not directly after an operand: a "-" or "@" glued to an operand is
+# subtraction or an as-pattern, not a literal or an intrinsic.
+NOT_AFTER_OPERAND = r"""(?<![\w')\]}"])"""
+
+NEG = r'(?:' + NOT_AFTER_OPERAND + r'-)?'
+
+UPPER = '[' + uni.Lu + uni.Lt + ']'
+LOWER_START = r'[^\W\d' + uni.Lu + uni.Lt + ']'
+END = r"(?![\w'])"
+
 
 class MorlocLexer(RegexLexer):
     """
     Morloc language syntax highlighter.
-
-    Supports indentation-sensitive layout, string interpolation,
-    triple-quoted multiline strings, typeclasses, do-notation,
-    guard expressions, intrinsics, docstring annotations, and more.
     """
     name = "Morloc"
     aliases = ["morloc"]
@@ -34,84 +41,63 @@ class MorlocLexer(RegexLexer):
 
     tokens = {
         'root': [
-            # Whitespace
             (r'\s+', Whitespace),
 
-            # Group annotation comments: --* group: <name>
-            (r"--\*\s+", Comment.Special, 'group_annotation'),
-
-            # Docstring comments: --' key: value
-            (r"--'\s*", Comment.Special, 'docstring'),
-
-            # Line comments: -- ...
+            (r'--\*[ \t]*', Comment.Special, 'group_annotation'),
+            (r"--'[ \t]*", Comment.Special, 'docstring'),
+            (r'(--\^)([^\n]*)', bygroups(Error, Comment.Single)),
             (r'--[^\n]*', Comment.Single),
-
-            # Nestable block comments: {- ... -}
             (r'\{-', Comment.Multiline, 'comment'),
 
-            # Triple-quoted strings (must precede regular strings)
             (r"'''", String, 'triple_single_string'),
             (r'"""', String, 'triple_double_string'),
-
-            # Double-quoted strings with interpolation
             (r'"', String, 'string'),
 
-            # Pragmas: %inline (dim, like comments)
-            (r'%inline\b', Comment.Preproc),
+            # Type-level string: 'name
+            (r"'(?:" + LOWER_START + '|' + UPPER + r")[\w']*", String.Symbol),
 
-            # Intrinsics: @name
-            (r'@(save|savem|savej|load|hash|version|compiled|lang'
-             r'|schema|typeof|show|read|datafile)\b', Name.Builtin),
+            # Quoted foreign name in a source list: `name`
+            (r'`[^`\n]+`', Name.Function),
 
-            # Fallback for unknown intrinsics
-            (r"@[a-z][a-zA-Z0-9_']*", Name.Builtin),
+            (r"%inline" + END, Comment.Preproc),
 
-            # Keywords
+            (NOT_AFTER_OPERAND + '@' + LOWER_START + r"[\w']*", Name.Builtin),
+
             (words((
                 'module', 'import', 'export', 'source', 'from', 'where',
-                'as', 'type', 'record', 'object', 'table',
-                'class', 'instance',
-                'infixl', 'infixr', 'infix',
+                'as', 'type', 'newtype', 'deriving', 'data', 'record',
+                'object', 'class', 'instance', 'effect', 'escapable',
+                'infixl', 'infixr', 'infix', 'match',
                 'let', 'in', 'do',
-            ), prefix=r'\b', suffix=r'\b'), Keyword.Reserved),
+            ), prefix=r'(?<![\w\'])', suffix=END), Keyword.Reserved),
 
-            # Built-in constants
-            (r'\b(True|False|Null)\b', Keyword.Constant),
+            (NOT_AFTER_OPERAND + r'-(Inf|NaN)' + END, Keyword.Constant),
+            (r"(?<![\w'])(True|False|Null|Inf|NaN)" + END, Keyword.Constant),
 
-            # Numbers: hex, octal, binary, float, integer
-            (r'0[xX][0-9a-fA-F]+', Number.Hex),
-            (r'0[oO][0-7]+', Number.Oct),
-            (r'0[bB][01]+', Number.Bin),
-            (r'[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?', Number.Float),
-            (r'[0-9]+[eE][+-]?[0-9]+', Number.Float),
-            (r'[0-9]+', Number.Integer),
+            (NEG + r'0[xX][0-9a-fA-F]+', Number.Hex),
+            (NEG + r'0[oO][0-7]+', Number.Oct),
+            (NEG + r'0[bB][01]+', Number.Bin),
+            (NEG + r'[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?', Number.Float),
+            (NEG + r'[0-9]+[eE][+-]?[0-9]+', Number.Float),
+            (NEG + r'[0-9]+', Number.Integer),
 
-            # Delimiters / punctuation
+            # Positional getter: x.1
+            (r'(\.)([0-9]+)', bygroups(Operator, Number.Integer)),
+            # Slice: xs.[1:3]
+            (r'(\.)(\[)', bygroups(Operator, Punctuation), 'slice'),
+
             (r'[(){}\[\],;]', Punctuation),
 
-            # Lambda
             (r'\\', Operator),
 
-            # Underscore hole (standalone only, not part of identifier)
-            (r"_(?![a-zA-Z0-9_'])", Name.Builtin.Pseudo),
+            (r"_(?![\w'])", Name.Builtin.Pseudo),
 
-            # Operators (sequences of operator characters from Lexer.hs)
-            # Covers ::, ->, =>, <-, =, :, ?, !, *, ., <, >, and user-defined
-            (r'[:!$%&*+./<=>?@^|~#-]+', Operator),
+            (r'[:!$%&*+./<=>?@\\^|~#-]+', Operator),
 
-            # Upper-case identifiers (types, constructors, class names)
-            (r"[A-Z][a-zA-Z0-9_']*", Name.Class),
-
-            # Labels: lowercase word immediately followed by ':' and a
-            # lowercase letter (no whitespace), e.g. `log:map`. The trailing
-            # letter is a lookahead so only `log:` is tokenized.
-            (r"[a-z]+:(?=[a-z])", Name.Attribute),
-
-            # Lower-case identifiers (variables, functions)
-            (r"[a-z_][a-zA-Z0-9_']*", Name),
+            (UPPER + r"[\w']*", Name.Class),
+            (LOWER_START + r"[\w']*", Name),
         ],
 
-        # Nestable block comments {- ... -}
         'comment': [
             (r'[^{}-]+', Comment.Multiline),
             (r'\{-', Comment.Multiline, '#push'),
@@ -119,52 +105,62 @@ class MorlocLexer(RegexLexer):
             (r'[{}-]', Comment.Multiline),
         ],
 
-        # Group annotation: --* group: name  or  --* \description text
+        # --* group: <name>  or  --* <description>
         'group_annotation': [
-            (r'(group)(\s*:\s*)',
-             bygroups(Name.Label, Punctuation), 'group_value'),
-            (r'\\[^\n]*', Comment.Special, '#pop'),
-            (r'[^\n]*', Comment.Special, '#pop'),
+            (r'(group)(:[ \t]*)', bygroups(Name.Label, Punctuation),
+             'group_value'),
+            (r'[^\n]+', Comment.Special, '#pop'),
+            default('#pop'),
         ],
 
         'group_value': [
             (r'[^\n]+', Name.Label, '#pop:2'),
+            default('#pop:2'),
         ],
 
-        # Docstring: --' key: value
+        # --' @directive value  or  --' prose
         'docstring': [
-            # Known annotation keys
-            (r'(name|literal|unroll|default|metavar|arg|form|true|false'
-             r'|return|epilogue|rsize)(\s*:\s*)',
-             bygroups(Name.Label, Punctuation), 'docstring_value'),
-            # Escaped prose line (starts with \)
-            (r'\\[^\n]*', Comment.Special, '#pop'),
-            # Plain docstring text
-            (r'[^\n]*', Comment.Special, '#pop'),
+            (r'@\S+', Name.Decorator, 'docstring_value'),
+            (r'[^\n]+', Comment.Special, '#pop'),
+            default('#pop'),
         ],
 
         'docstring_value': [
             (r'[^\n]+', String, '#pop:2'),
+            default('#pop:2'),
         ],
 
-        # Double-quoted string with interpolation
+        # Inside a slice bracket every ':' stands alone
+        'slice': [
+            (r'\]', Punctuation, '#pop'),
+            (r':', Operator),
+            (r'[(\[]|\{(?!-)', Punctuation, 'nested'),
+            include('root'),
+        ],
+
+        'nested': [
+            (r'[)\]}]', Punctuation, '#pop'),
+            (r'[(\[]|\{(?!-)', Punctuation, '#push'),
+            include('root'),
+        ],
+
         'string': [
-            (r'[^"\\#]+', String),
+            (r'[^"\\#\n]+', String),
             (r'#\{', String.Interpol, 'interp'),
             (r'\\.', String.Escape),
             (r'#', String),
             (r'"', String, '#pop'),
         ],
 
-        # String interpolation #{...}
         'interp': [
             (r'\}', String.Interpol, '#pop'),
+            (r'\{(?!-)', Punctuation, 'nested'),
             include('root'),
         ],
 
-        # Triple single-quoted multiline string '''...'''
+        # A run of more quotes than the delimiter closes at its end
         'triple_single_string': [
-            (r"'''", String, '#pop'),
+            (r"'''(?!')", String, '#pop'),
             (r'#\{', String.Interpol, 'interp'),
             (r"[^'\\#]+", String),
             (r'\\.', String.Escape),
@@ -172,9 +168,8 @@ class MorlocLexer(RegexLexer):
             (r"'", String),
         ],
 
-        # Triple double-quoted multiline string """..."""
         'triple_double_string': [
-            (r'"""', String, '#pop'),
+            (r'"""(?!")', String, '#pop'),
             (r'#\{', String.Interpol, 'interp'),
             (r'[^"\\#]+', String),
             (r'\\.', String.Escape),
