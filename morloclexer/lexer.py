@@ -65,7 +65,7 @@ class MorlocLexer(RegexLexer):
 
             (words((
                 'module', 'import', 'export', 'source', 'from', 'where',
-                'as', 'type', 'newtype', 'deriving', 'data', 'record',
+                'as', 'hiding', 'type', 'newtype', 'deriving', 'data', 'record',
                 'object', 'class', 'instance', 'effect', 'escapable',
                 'infixl', 'infixr', 'infix', 'match',
                 'let', 'in', 'do',
@@ -94,6 +94,9 @@ class MorlocLexer(RegexLexer):
 
             (r'[:!$%&*+./<=>?@\\^|~#-]+', Operator),
 
+            # Namespace qualifier: Map.lookup, M.Red, M.<>
+            (r"(" + UPPER + r"[\w']*)(\.)(?=[A-Za-z]|[:!$%&*+/<=>?@\\^|~#-])",
+             bygroups(Name.Namespace, Punctuation)),
             (UPPER + r"[\w']*", Name.Class),
             (LOWER_START + r"[\w']*", Name),
         ],

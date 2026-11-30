@@ -33,7 +33,7 @@ class Keywords(unittest.TestCase):
 
     def test_reserved(self):
         for kw in ['module', 'import', 'export', 'source', 'from', 'where',
-                   'as', 'type', 'newtype', 'deriving', 'data', 'record',
+                   'as', 'hiding', 'type', 'newtype', 'deriving', 'data', 'record',
                    'object', 'class', 'instance', 'effect', 'escapable',
                    'infixl', 'infixr', 'infix', 'match', 'let', 'in', 'do']:
             self.assertEqual(tok(kw + ' x', kw), Keyword.Reserved, kw)
@@ -170,3 +170,24 @@ class Corpus(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class Namespaces(unittest.TestCase):
+
+    def test_qualified_term(self):
+        self.assertEqual(tok('Map.lookup k m', 'Map'), Name.Namespace)
+        self.assertEqual(tok('Map.lookup k m', 'lookup'), Name)
+
+    def test_qualified_constructor_and_type(self):
+        self.assertEqual(tok('f :: M.Color -> Int', 'M'), Name.Namespace)
+        self.assertEqual(tok('f :: M.Color -> Int', 'Color'), Name.Class)
+
+    def test_qualified_operator(self):
+        self.assertEqual(tok('x M.<> y', 'M'), Name.Namespace)
+
+    def test_spaced_composition_is_not_a_namespace(self):
+        self.assertEqual(tok('Just . f', 'Just'), Name.Class)
+
+    def test_hiding(self):
+        self.assertEqual(tok('import m hiding (a)', 'hiding'), Keyword.Reserved)
+
